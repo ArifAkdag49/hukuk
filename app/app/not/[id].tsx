@@ -7,11 +7,11 @@ import { Markdown } from "../../src/components/Markdown";
 import { NoteStatusPill } from "../../src/components/NoteStatus";
 import { HeaderButton, Screen } from "../../src/components/Screen";
 import { EmptyState, ErrorState, LoadingState, Notice } from "../../src/components/States";
-import { Bar, Button, Card, Gap, Icon, Row, SectionTitle, T } from "../../src/components/ui";
+import { Bar, Button, Card, Gap, Icon, Row, SectionTitle, T, type IconName } from "../../src/components/ui";
 import { formatDate } from "../../src/format";
 import { useApp } from "../../src/store/AppContext";
-import { colors, courseColor, radius, space } from "../../src/theme";
-import type { NoteDetail } from "../../src/types";
+import { colors, courseColor, radius, shadow, space } from "../../src/theme";
+import type { NoteDetail, Question } from "../../src/types";
 
 export default function NotDetay() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -73,6 +73,9 @@ export default function NotDetay() {
 
   const c = courseColor(note.course_id);
   const course = kb?.courseById.get(note.course_id);
+  const mcqs = note.questions.filter((q) => q.kind === "mcq" && q.options && q.correct_option !== null);
+  const startQuiz = () => router.push(`/quiz?scope=note&id=${note.id}`);
+  const startCards = () => router.push(`/kartlar?note=${note.id}`);
   const right = <HeaderButton icon="trash-can-outline" label="Notu sil" color={colors.danger} onPress={() => void remove()} />;
 
   return (
@@ -85,10 +88,12 @@ export default function NotDetay() {
       footer={
         note.status === "ready" ? (
           <View style={styles.footer}>
-            {note.questions.length > 0 ? (
-              <Button label="Quiz çöz" icon="help-circle-outline" style={styles.footerBtn} onPress={() => router.push(`/quiz?scope=note&id=${note.id}`)} />
-            ) : null}
-            <Button label="Asistana sor" icon="chat-question-outline" kind="secondary" style={styles.footerBtn} onPress={askAssistant} />
+            {mcqs.length > 0 ? <Button label="Quiz çöz" icon="help-circle-outline" style={styles.footerBtn} onPress={startQuiz} /> : null}
+            {note.flashcards.length > 0 ? (
+              <Button label="Kartları çalış" icon="cards-outline" kind="secondary" style={styles.footerBtn} onPress={startCards} />
+            ) : (
+              <Button label="Asistana sor" icon="chat-question-outline" kind="secondary" style={styles.footerBtn} onPress={askAssistant} />
+            )}
           </View>
         ) : null
       }
@@ -195,36 +200,121 @@ export default function NotDetay() {
             </Card>
           )}
 
-          <SectionTitle title="Nottan üretilenler" />
-          <Row gap={space.sm}>
-            <Card style={{ flex: 1, alignItems: "center" }}>
-              <T v="title" color={c.deep}>
-                {note.questions.length}
-              </T>
-              <T v="small" color={colors.muted}>
-                soru
-              </T>
-            </Card>
-            <Card style={{ flex: 1, alignItems: "center" }}>
-              <T v="title" color={c.deep}>
-                {note.flashcards.length}
-              </T>
-              <T v="small" color={colors.muted}>
-                kart
-              </T>
-            </Card>
-          </Row>
+          <SectionTitle title="Bu notla çalış" />
+          {mcqs.length === 0 && note.flashcards.length === 0 ? (
+            <Notice tone="info" text="Bu nottan soru ya da kart çıkarılamadı. Asistana sorarak notun üzerinden çalışabilirsin." />
+          ) : (
+            <View style={{ gap: space.sm }}>
+              {mcqs.length > 0 ? (
+                <StudyTile icon="help-circle-outline" title="Quiz çöz" text={`Nottan hazırlanan ${mcqs.length} çoktan seçmeli soru`} color={c.main} deep={c.deep} tint={c.tint} onPress={startQuiz} />
+              ) : null}
+              {note.flashcards.length > 0 ? (
+                <StudyTile icon="cards-outline" title="Kartları çalış" text={`${note.flashcards.length} tekrar kartı; çevir, ne kadar bildiğini işaretle`} color={c.main} deep={c.deep} tint={c.tint} onPress={startCards} />
+              ) : null}
+            </View>
+          )}
           <Gap h={space.sm} />
           <T v="small" color={colors.muted}>
             Bu sorular ve kartlar normal quiz ve kart akışına da katılır.
           </T>
+
+          {mcqs.length > 0 ? (
+            <>
+              <SectionTitle title="Sorular ve cevaplar" />
+              <T v="small" color={colors.muted}>
+                Cevabı görmek için soruya dokun.
+              </T>
+              <Gap h={space.xs} />
+              <View style={{ gap: space.sm }}>
+                {mcqs.map((q, i) => (
+                  <QuestionItem key={q.id} q={q} n={i + 1} color={c.main} deep={c.deep} tint={c.tint} />
+                ))}
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
     </Screen>
   );
 }
 
+const LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+function StudyTile({ icon, title, text, color, deep, tint, onPress }: { icon: IconName; title: string; text: string; color: string; deep: string; tint: string; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={`${title}. ${text}`} style={({ pressed }) => [styles.tile, pressed && { opacity: 0.85 }]}>
+      <View style={[styles.tileIcon, { backgroundColor: tint }]}>
+        <Icon name={icon} size={26} color={deep} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T v="bodyStrong" color={deep}>
+          {title}
+        </T>
+        <T v="small" color={colors.inkSoft}>
+          {text}
+        </T>
+      </View>
+      <Icon name="chevron-right" color={color} />
+    </Pressable>
+  );
+}
+
+/** Nottan üretilen soru: dokununca doğru şık ve açıklama açılır. */
+function QuestionItem({ q, n, color, deep, tint }: { q: Question; n: number; color: string; deep: string; tint: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Pressable
+      onPress={() => setOpen((o) => !o)}
+      accessibilityRole="button"
+      accessibilityState={{ expanded: open }}
+      accessibilityHint={open ? "Cevabı gizler" : "Cevabı gösterir"}
+      style={({ pressed }) => [styles.qItem, pressed && { opacity: 0.9 }]}
+    >
+      <Row gap={space.xs} style={{ alignItems: "flex-start" }}>
+        <View style={[styles.qNum, { backgroundColor: tint }]}>
+          <T v="smallStrong" color={deep}>
+            {n}
+          </T>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Markdown accent={color}>{q.stem_md}</Markdown>
+        </View>
+        <Icon name={open ? "chevron-up" : "chevron-down"} color={colors.muted} />
+      </Row>
+      {open ? (
+        <View style={{ gap: space.xs, marginTop: space.sm }}>
+          {(q.options ?? []).map((opt, i) => {
+            const right = i === q.correct_option;
+            return (
+              <View key={i} style={[styles.qOpt, right && { backgroundColor: colors.successTint, borderColor: colors.success }]}>
+                <T v="smallStrong" color={right ? colors.successDeep : colors.muted}>
+                  {LETTERS[i]})
+                </T>
+                <T v="body" color={right ? colors.successDeep : colors.inkSoft} style={{ flex: 1 }}>
+                  {opt}
+                </T>
+                {right ? <Icon name="check-circle" size={22} color={colors.success} /> : null}
+              </View>
+            );
+          })}
+          {q.explanation_md ? (
+            <View style={[styles.qExplain, { backgroundColor: tint }]}>
+              <Markdown accent={color}>{q.explanation_md}</Markdown>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  tile: { flexDirection: "row", alignItems: "center", gap: space.sm, backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.md, minHeight: 72, ...shadow.card },
+  tileIcon: { width: 48, height: 48, borderRadius: radius.md, alignItems: "center", justifyContent: "center" },
+  qItem: { backgroundColor: colors.surface, borderRadius: radius.lg, padding: space.md, ...shadow.card },
+  qNum: { width: 30, height: 30, borderRadius: 10, alignItems: "center", justifyContent: "center", marginTop: 2 },
+  qOpt: { flexDirection: "row", alignItems: "center", gap: space.xs, borderWidth: 1.5, borderColor: colors.line, borderRadius: radius.md, padding: space.sm },
+  qExplain: { borderRadius: radius.md, padding: space.sm },
   contra: { backgroundColor: colors.warningTint, borderRadius: radius.lg, padding: space.lg, gap: space.sm },
   quote: { borderLeftWidth: 4, borderLeftColor: colors.warning, paddingLeft: space.md },
   suggest: { flexDirection: "row", gap: space.xs, backgroundColor: colors.surface, borderRadius: radius.md, padding: space.sm, alignItems: "flex-start" },
