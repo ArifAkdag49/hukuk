@@ -112,7 +112,8 @@ export default function Quiz() {
         .finally(() => setLoadingNote(false));
       return;
     }
-    if (pool.length > 0) setQuestions(shuffle(pool).slice(0, count));
+    // Nottan gelindiyse notun bütün soruları sorulur
+    if (pool.length > 0) setQuestions(shuffle(pool).slice(0, preset === "note" ? pool.length : count));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kb]);
 

@@ -1,10 +1,11 @@
 import { router, useLocalSearchParams } from "expo-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, View } from "react-native";
+import { api, errorText } from "../src/api";
 import { CoursePicker } from "../src/components/CoursePicker";
 import { Markdown } from "../src/components/Markdown";
 import { Screen } from "../src/components/Screen";
-import { EmptyState } from "../src/components/States";
+import { EmptyState, LoadingState } from "../src/components/States";
 import { Bar, Button, Gap, Icon, T, type IconName } from "../src/components/ui";
 import { formatDate } from "../src/format";
 import { intervalLabel, review } from "../src/sm2";
@@ -29,10 +30,12 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 export default function Kartlar() {
-  const params = useLocalSearchParams<{ course?: string }>();
+  const params = useLocalSearchParams<{ course?: string; note?: string }>();
+  const noteId = params.note ?? null;
   const { kb, dueCards, cardStates, reviewCard, rescheduleReminders } = useApp();
   const [filter, setFilter] = useState<string | null>(params.course ?? null);
   const [queue, setQueue] = useState<Flashcard[] | null>(null);
+  const [noteError, setNoteError] = useState<string | null>(null);
   const [pos, setPos] = useState(0);
   const [shown, setShown] = useState(false);
   const [counts, setCounts] = useState<Record<Grade, number>>({ again: 0, hard: 0, good: 0, easy: 0 });
@@ -55,10 +58,37 @@ export default function Kartlar() {
     return min;
   }, [cardStates]);
 
+  // Not sayfasından gelindiyse: o notun bütün kartları, vadesine bakmadan, hemen başlar.
+  // Bilgi bankası henüz yenilenmediyse kartlar nottan getirilir.
+  useEffect(() => {
+    if (!noteId || queue !== null || !kb) return;
+    const local = kb.flashcards.filter((f) => f.note_id === noteId);
+    if (local.length > 0) {
+      setQueue(shuffle(local));
+      return;
+    }
+    let alive = true;
+    api
+      .getNote(noteId)
+      .then((n) => alive && (n.flashcards.length > 0 ? setQueue(shuffle(n.flashcards)) : setNoteError("Bu notta kart yok.")))
+      .catch((e) => alive && setNoteError(errorText(e)));
+    return () => {
+      alive = false;
+    };
+  }, [noteId, kb, queue]);
+
   if (!kb) {
     return (
       <Screen back title="Kartlar">
         <EmptyState icon="cloud-download-outline" title="Bilgi bankası henüz inmedi" />
+      </Screen>
+    );
+  }
+
+  if (noteId && queue === null) {
+    return (
+      <Screen back title="Notunun kartları">
+        {noteError ? <EmptyState icon="cards-outline" title="Kartlar açılamadı" text={noteError} /> : <LoadingState text="Notunun kartları getiriliyor…" />}
       </Screen>
     );
   }
@@ -120,7 +150,13 @@ export default function Kartlar() {
     const total = counts.again + counts.hard + counts.good + counts.easy;
     return (
       <Screen back title="Tebrikler">
-        <EmptyState icon="party-popper" title={`${total} tekrar tamamlandı`} text="Bugünlük kartların bitti. Yarın yeni tekrarlar gelecek." color={colors.successDeep} tint={colors.successTint} />
+        <EmptyState
+          icon="party-popper"
+          title={`${total} tekrar tamamlandı`}
+          text={noteId ? "Notundaki kartların hepsinden geçtin. Bilemediklerin tekrar kartlarına vadesi gelince yine düşer." : "Bugünlük kartların bitti. Yarın yeni tekrarlar gelecek."}
+          color={colors.successDeep}
+          tint={colors.successTint}
+        />
         <View style={styles.stats}>
           {GRADES.map((g) => (
             <View key={g.grade} style={[styles.stat, { backgroundColor: g.tint }]}>
@@ -134,7 +170,11 @@ export default function Kartlar() {
           ))}
         </View>
         <Gap h={space.lg} />
-        <Button label="Ana sayfaya dön" icon="home-variant-outline" kind="secondary" onPress={() => router.replace("/")} />
+        {noteId ? (
+          <Button label="Nota dön" icon="arrow-left" kind="secondary" onPress={() => router.back()} />
+        ) : (
+          <Button label="Ana sayfaya dön" icon="home-variant-outline" kind="secondary" onPress={() => router.replace("/")} />
+        )}
       </Screen>
     );
   }
